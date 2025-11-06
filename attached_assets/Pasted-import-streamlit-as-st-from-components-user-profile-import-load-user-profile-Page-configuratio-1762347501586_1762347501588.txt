@@ -1,0 +1,72 @@
+import streamlit as st
+from components.user_profile import load_user_profile
+
+# Page configuration
+st.set_page_config(
+    page_title="Tumkur District Crop Monitoring System",
+    page_icon="🌱",
+    layout="wide"
+)
+
+# Custom CSS to match green/white theme
+st.markdown("""
+<style>
+    .main > div {
+        padding-top: 1rem;
+    }
+    .stButton button {
+        width: 100%;
+        border: 1px solid #2E8B57;
+        color: #2E8B57;
+        background-color: white;
+    }
+    .stButton button:hover {
+        background-color: #2E8B57;
+        color: white;
+    }
+    .uploadedFile {
+        border: 1px solid #2E8B57;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# Sidebar - User Profile and Configuration
+with st.sidebar:
+    # Load user profile component at the top
+    load_user_profile()
+    
+    # Existing configuration menu (stays below profile)
+    st.markdown("## 🌱 Configuration")
+    
+    # Your existing configuration options
+    taluk = st.selectbox(
+        "📍 Select Taluk",
+        ["Tumkur", "Tiptur", "Kunigal", "Sira", "Pavagada", "Madhugiri", "Koratagere", "Gubbi", "Turuvekere", "C.N.Halli"]
+    )
+    
+    # Add your existing configuration options here...
+    season = st.selectbox("🌾 Select Season", ["Kharif", "Rabi", "Whole Year"])
+    crop_type = st.selectbox("🌿 Select Crop Type", ["All Crops", "Cereals", "Pulses", "Oil Seeds", "Commercial Crops"])
+    
+    # Your existing analysis type selection
+    analysis_type = st.radio(
+        "📊 Select Analysis Type",
+        ["Crop Health", "Yield Prediction", "Soil Moisture", "Land Use"]
+    )
+
+# Main content area (your existing main content)
+st.title("🌾 Tumkur District Crop Monitoring System")
+st.markdown(f"### Currently viewing data for: **{taluk}** Taluk")
+
+# Your existing main content continues here...
+col1, col2 = st.columns(2)
+
+with col1:
+    st.subheader("📈 Crop Health Overview")
+    # Your existing charts and metrics
+
+with col2:
+    st.subheader("🗺️ Regional Distribution")
+    # Your existing maps and visualizations
+
+# Rest of your existing app...
