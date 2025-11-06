@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 from streamlit_folium import st_folium
 from datetime import datetime
+from logging_config import interaction_logger
 
 st.set_page_config(
     page_title="Crop Mapping - Tumkur District",
@@ -97,7 +98,16 @@ current_ndvi = ndvi_values[-1]
 avg_ndvi = np.mean(ndvi_values)
 
 bbox = utils.get_tumkur_bbox(taluk)
-predicted_crop, confidence = utils.predict_crop_from_ndvi(current_ndvi, season)
+predicted_crop, confidence, prediction_method = utils.predict_crop_from_ndvi(current_ndvi, season)
+
+user_name = st.session_state.get('user_name', 'Anonymous')
+interaction_logger.log_prediction(
+    taluk, season, crop_type, current_ndvi, predicted_crop, 
+    confidence, prediction_method, user_name
+)
+
+if 'model_warning_shown' in st.session_state and st.session_state.model_warning_shown:
+    st.warning("⚠️ ML model unavailable. Using heuristic prediction method based on NDVI ranges.")
 
 col1, col2, col3, col4 = st.columns(4)
 
@@ -129,6 +139,45 @@ with col4:
     )
 
 st.divider()
+
+st.markdown("### 📊 Export Prediction Results")
+col_export1, col_export2, col_export3 = st.columns([2, 1, 1])
+
+with col_export1:
+    st.info(f"**Prediction Method:** {prediction_method.upper()}")
+
+with col_export2:
+    moisture_status, moisture_percent = utils.get_soil_moisture_estimate(current_ndvi)
+    export_data = utils.create_prediction_export_data(
+        taluk, season, crop_type, current_ndvi, predicted_crop,
+        confidence, prediction_method, health_status, avg_ndvi,
+        moisture_status, moisture_percent
+    )
+    
+    csv_data = utils.export_to_csv(export_data)
+    if st.download_button(
+        label="📥 Download CSV",
+        data=csv_data,
+        file_name=f"crop_prediction_{taluk}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+        mime="text/csv",
+        use_container_width=True
+    ):
+        interaction_logger.log_export(taluk, season, 'CSV', user_name)
+
+with col_export3:
+    export_df = pd.DataFrame([export_data])
+    if st.download_button(
+        label="📋 Download Report",
+        data=export_df.to_json(orient='records', indent=2),
+        file_name=f"crop_report_{taluk}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
+        mime="application/json",
+        use_container_width=True
+    ):
+        interaction_logger.log_export(taluk, season, 'JSON', user_name)
+
+st.divider()
+
+interaction_logger.log_analysis_view(analysis_type, taluk, season, user_name)
 
 if analysis_type == "Crop Health":
     col1, col2 = st.columns(2)
@@ -163,6 +212,35 @@ if analysis_type == "Crop Health":
         with stats_col2:
             st.metric("Std Dev", f"{np.std(ndvi_values):.3f}")
             st.metric("Variance", f"{np.var(ndvi_values):.4f}")
+    
+    st.markdown("---")
+    
+    col3, col4 = st.columns(2)
+    
+    with col3:
+        st.subheader("🎯 Crop Suitability Analysis")
+        suitability_fig = utils.create_crop_suitability_chart(current_ndvi, season)
+        st.plotly_chart(suitability_fig, use_container_width=True)
+        
+        st.info("""
+        **How to read:** Higher scores indicate crops better suited to current NDVI conditions.
+        The top-ranked crop is your best choice for current field conditions.
+        """)
+    
+    with col4:
+        st.subheader("📊 NDVI Health Gauge")
+        gauge_fig = utils.create_ndvi_health_gauge(current_ndvi)
+        st.plotly_chart(gauge_fig, use_container_width=True)
+        
+        st.markdown("#### Health Assessment")
+        if current_ndvi >= 0.7:
+            st.success("✅ Excellent vegetation health. Crops are thriving!")
+        elif current_ndvi >= 0.5:
+            st.info("ℹ️ Good vegetation health. Monitor for improvements.")
+        elif current_ndvi >= 0.3:
+            st.warning("⚠️ Fair vegetation. Consider irrigation or fertilization.")
+        else:
+            st.error("❌ Poor vegetation health. Immediate action recommended.")
 
 elif analysis_type == "Yield Prediction":
     st.subheader("🌾 Crop Yield Prediction")
@@ -171,7 +249,13 @@ elif analysis_type == "Yield Prediction":
     
     with col2:
         st.markdown("#### Input Parameters")
-        area_acres = st.number_input("Area (Acres)", min_value=0.1, max_value=100.0, value=1.0, step=0.1)
+        area_acres = st.number_input("Area (Acres)", min_value=0.1, max_value=10000.0, value=1.0, step=0.1)
+        
+        is_valid, error_msg = utils.validate_area(area_acres)
+        if not is_valid:
+            st.error(f"⚠️ {error_msg}")
+            area_acres = 1.0
+        
         selected_crop = st.selectbox("Select Crop", utils.TUMKUR_CROPS)
         
         crop_name = selected_crop.split(" (")[0]

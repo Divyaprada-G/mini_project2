@@ -6,6 +6,14 @@ import plotly.graph_objects as go
 from datetime import datetime, timedelta
 import joblib
 import os
+import logging
+import streamlit as st
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
 TUMKUR_REGIONS = {
     "Tumkur": [77.0985, 13.3415, 77.1985, 13.4415],
@@ -171,45 +179,71 @@ def plot_ndvi_trend(dates, ndvi_values, crop_season="kharif"):
     
     return fig
 
+def load_ml_model(model_path='tumkur_crop_model.pkl'):
+    """
+    Safely load ML model with comprehensive error handling.
+    Returns tuple: (model, error_message)
+    """
+    if not os.path.exists(model_path):
+        error_msg = f"Model file '{model_path}' not found. Using heuristic predictions."
+        logger.warning(error_msg)
+        return None, error_msg
+    
+    try:
+        model = joblib.load(model_path)
+        logger.info(f"Successfully loaded ML model from {model_path}")
+        return model, None
+    except Exception as e:
+        error_msg = f"Failed to load model: {str(e)}. Using heuristic predictions."
+        logger.error(error_msg)
+        return None, error_msg
+
 def predict_crop_from_ndvi(ndvi_data, season="kharif", use_ml=True):
-    if use_ml and os.path.exists('tumkur_crop_model.pkl'):
-        try:
-            model = joblib.load('tumkur_crop_model.pkl')
-            
-            if isinstance(ndvi_data, (int, float)):
-                ndvi_mean = ndvi_data
-            else:
-                ndvi_mean = np.mean(ndvi_data)
-            
-            ndvi_std = 0.05
-            ndvi_min = max(0, ndvi_mean - 0.1)
-            ndvi_max = min(1, ndvi_mean + 0.1)
-            soil_moisture = ndvi_mean * 100
-            temperature = 28.0
-            rainfall = 100.0 if season.lower() == "kharif" else 30.0
-            irrigation = 1 if ndvi_mean > 0.7 else 0
-            soil_type_encoded = 0
-            
-            feature_names = [
-                'ndvi_mean', 'ndvi_std', 'ndvi_min', 'ndvi_max',
-                'soil_moisture', 'temperature', 'rainfall',
-                'irrigation', 'soil_type_encoded'
-            ]
-            
-            features_df = pd.DataFrame([[
-                ndvi_mean, ndvi_std, ndvi_min, ndvi_max,
-                soil_moisture, temperature, rainfall,
-                irrigation, soil_type_encoded
-            ]], columns=feature_names)
-            
-            prediction = model.predict(features_df)[0]
-            confidence = model.predict_proba(features_df).max() * 100
-            
-            return prediction, confidence
-        except Exception as e:
-            import warnings
-            warnings.warn(f"ML prediction failed: {str(e)}. Using heuristic method.")
-            pass
+    prediction_method = "heuristic"
+    
+    if use_ml:
+        model, error_msg = load_ml_model('tumkur_crop_model.pkl')
+        
+        if model is not None:
+            try:
+                if isinstance(ndvi_data, (int, float)):
+                    ndvi_mean = ndvi_data
+                else:
+                    ndvi_mean = np.mean(ndvi_data)
+                
+                ndvi_std = 0.05
+                ndvi_min = max(0, ndvi_mean - 0.1)
+                ndvi_max = min(1, ndvi_mean + 0.1)
+                soil_moisture = ndvi_mean * 100
+                temperature = 28.0
+                rainfall = 100.0 if season.lower() == "kharif" else 30.0
+                irrigation = 1 if ndvi_mean > 0.7 else 0
+                soil_type_encoded = 0
+                
+                feature_names = [
+                    'ndvi_mean', 'ndvi_std', 'ndvi_min', 'ndvi_max',
+                    'soil_moisture', 'temperature', 'rainfall',
+                    'irrigation', 'soil_type_encoded'
+                ]
+                
+                features_df = pd.DataFrame([[
+                    ndvi_mean, ndvi_std, ndvi_min, ndvi_max,
+                    soil_moisture, temperature, rainfall,
+                    irrigation, soil_type_encoded
+                ]], columns=feature_names)
+                
+                prediction = model.predict(features_df)[0]
+                confidence = model.predict_proba(features_df).max() * 100
+                prediction_method = "ML model"
+                
+                logger.info(f"ML prediction: {prediction} with {confidence:.1f}% confidence for season {season}")
+                return prediction, confidence, prediction_method
+            except Exception as e:
+                error_msg = f"ML prediction failed: {str(e)}. Using heuristic method."
+                logger.error(error_msg)
+        else:
+            if 'model_warning_shown' not in st.session_state:
+                st.session_state.model_warning_shown = True
     
     if isinstance(ndvi_data, (int, float)):
         ndvi_mean = ndvi_data
@@ -235,7 +269,8 @@ def predict_crop_from_ndvi(ndvi_data, season="kharif", use_ml=True):
                 best_match = crop_name
     
     confidence = best_score * 100
-    return best_match, confidence
+    logger.info(f"Heuristic prediction: {best_match} with {confidence:.1f}% confidence for season {season}")
+    return best_match, confidence, prediction_method
 
 def get_tumkur_crop_calendar():
     return {
@@ -307,3 +342,156 @@ def get_yield_prediction(crop, ndvi_value, area_acres=1.0):
     estimated_yield = base_yield * health_factor * area_acres
     
     return round(estimated_yield, 2)
+
+def validate_ndvi_value(ndvi):
+    """Validate NDVI value is in acceptable range."""
+    if not isinstance(ndvi, (int, float)):
+        return False, "NDVI must be a number"
+    if ndvi < -1 or ndvi > 1:
+        return False, "NDVI must be between -1 and 1"
+    if ndvi < 0:
+        logger.warning(f"Negative NDVI value detected: {ndvi}")
+    return True, ""
+
+def validate_area(area):
+    """Validate area input."""
+    if not isinstance(area, (int, float)):
+        return False, "Area must be a number"
+    if area <= 0:
+        return False, "Area must be greater than 0"
+    if area > 10000:
+        return False, "Area seems unusually large (>10000 acres)"
+    return True, ""
+
+def validate_season(season):
+    """Validate season input."""
+    valid_seasons = ["kharif", "rabi", "zaid", "whole year"]
+    if season.lower() not in valid_seasons:
+        return False, f"Season must be one of: {', '.join(valid_seasons)}"
+    return True, ""
+
+def validate_taluk(taluk):
+    """Validate taluk input."""
+    if taluk not in TUMKUR_REGIONS:
+        return False, f"Taluk must be one of: {', '.join(TUMKUR_REGIONS.keys())}"
+    return True, ""
+
+def create_prediction_export_data(taluk, season, crop_type, current_ndvi, predicted_crop, 
+                                   confidence, prediction_method, health_status, 
+                                   avg_ndvi, moisture_status, moisture_percent):
+    """Create a structured dictionary for exporting prediction results."""
+    export_data = {
+        'Timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'Taluk': taluk,
+        'Season': season,
+        'Crop Type': crop_type,
+        'Current NDVI': round(current_ndvi, 3),
+        'Average NDVI': round(avg_ndvi, 3),
+        'Predicted Crop': predicted_crop,
+        'Confidence (%)': round(confidence, 1),
+        'Prediction Method': prediction_method,
+        'Crop Health Status': health_status,
+        'Soil Moisture Status': moisture_status,
+        'Soil Moisture (%)': moisture_percent
+    }
+    logger.info(f"Export data created for {taluk}, {season} season")
+    return export_data
+
+def export_to_csv(data_dict):
+    """Convert prediction data to CSV format."""
+    df = pd.DataFrame([data_dict])
+    return df.to_csv(index=False)
+
+def create_crop_suitability_chart(ndvi_value, season="kharif"):
+    """Create a bar chart showing suitability scores for all crops."""
+    crop_calendar = get_tumkur_crop_calendar()
+    season_crops = crop_calendar.get(season.lower(), [])
+    
+    crop_scores = []
+    crop_names = []
+    crop_colors = []
+    
+    for crop_name, ranges in INDIAN_CROP_NDVI_RANGES.items():
+        if season_crops and crop_name not in season_crops:
+            continue
+        
+        if ranges['min'] <= ndvi_value <= ranges['max']:
+            mid_point = (ranges['min'] + ranges['max']) / 2
+            score = (1 - abs(ndvi_value - mid_point) / (ranges['max'] - ranges['min'])) * 100
+        else:
+            if ndvi_value < ranges['min']:
+                score = max(0, (1 - (ranges['min'] - ndvi_value) / 0.3) * 100)
+            else:
+                score = max(0, (1 - (ndvi_value - ranges['max']) / 0.3) * 100)
+        
+        crop_scores.append(score)
+        crop_names.append(crop_name)
+        crop_colors.append(ranges['color'])
+    
+    sorted_data = sorted(zip(crop_names, crop_scores, crop_colors), key=lambda x: x[1], reverse=True)
+    crop_names, crop_scores, crop_colors = zip(*sorted_data)
+    
+    fig = go.Figure(data=[go.Bar(
+        x=list(crop_scores),
+        y=list(crop_names),
+        orientation='h',
+        marker=dict(
+            color=list(crop_scores),
+            colorscale='RdYlGn',
+            showscale=True,
+            colorbar=dict(title="Suitability %")
+        ),
+        text=[f"{score:.1f}%" for score in crop_scores],
+        textposition='auto',
+    )])
+    
+    fig.update_layout(
+        title=f'Crop Suitability Analysis - {season.capitalize()} Season',
+        xaxis_title='Suitability Score (%)',
+        yaxis_title='Crop Type',
+        height=400,
+        template='plotly_white',
+        showlegend=False
+    )
+    
+    logger.info(f"Created crop suitability chart for NDVI {ndvi_value}, season {season}")
+    return fig
+
+def create_ndvi_health_gauge(ndvi_value):
+    """Create a gauge chart showing NDVI health status."""
+    health_status, _ = get_crop_health_status(ndvi_value)
+    
+    fig = go.Figure(go.Indicator(
+        mode="gauge+number+delta",
+        value=ndvi_value,
+        domain={'x': [0, 1], 'y': [0, 1]},
+        title={'text': "NDVI Health Index", 'font': {'size': 24}},
+        delta={'reference': 0.7, 'increasing': {'color': "green"}},
+        gauge={
+            'axis': {'range': [0, 1], 'tickwidth': 1, 'tickcolor': "darkblue"},
+            'bar': {'color': "darkblue"},
+            'bgcolor': "white",
+            'borderwidth': 2,
+            'bordercolor': "gray",
+            'steps': [
+                {'range': [0, 0.2], 'color': '#ffcccc'},
+                {'range': [0.2, 0.4], 'color': '#ffe6cc'},
+                {'range': [0.4, 0.6], 'color': '#ffffcc'},
+                {'range': [0.6, 0.8], 'color': '#ccffcc'},
+                {'range': [0.8, 1.0], 'color': '#99ff99'}
+            ],
+            'threshold': {
+                'line': {'color': "red", 'width': 4},
+                'thickness': 0.75,
+                'value': 0.9
+            }
+        }
+    ))
+    
+    fig.update_layout(
+        height=300,
+        margin=dict(l=20, r=20, t=60, b=20),
+        font={'color': "darkblue", 'family': "Arial"}
+    )
+    
+    return fig
