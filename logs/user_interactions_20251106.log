@@ -1,0 +1,4 @@
+2025-11-06 03:04:14 - INFO - {"event_type": "PREDICTION", "user_name": "Farmer", "taluk": "Tumkur", "season": "Kharif", "crop_type": "All Crops", "ndvi_value": 0.718, "predicted_crop": "Paddy", "confidence": 51.11, "prediction_method": "ML model", "timestamp": "2025-11-06T03:04:14.381071"}
+2025-11-06 03:04:14 - INFO - {"event_type": "ANALYSIS_VIEW", "user_name": "Farmer", "analysis_type": "Crop Health", "taluk": "Tumkur", "season": "Kharif", "timestamp": "2025-11-06T03:04:14.394684"}
+2025-11-06 03:04:16 - INFO - {"event_type": "PREDICTION", "user_name": "Farmer", "taluk": "Tumkur", "season": "Kharif", "crop_type": "All Crops", "ndvi_value": 0.718, "predicted_crop": "Paddy", "confidence": 51.11, "prediction_method": "ML model", "timestamp": "2025-11-06T03:04:16.697364"}
+2025-11-06 03:04:16 - INFO - {"event_type": "ANALYSIS_VIEW", "user_name": "Farmer", "analysis_type": "Crop Health", "taluk": "Tumkur", "season": "Kharif", "timestamp": "2025-11-06T03:04:16.705334"}
